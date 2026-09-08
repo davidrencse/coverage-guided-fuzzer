@@ -1,0 +1,7 @@
+/target/
+/artifacts/
+/campaigns/
+/build/
+*.tmp
+
+/verification/lean/.lake/
