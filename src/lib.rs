@@ -1,2 +1,4 @@
 //! Contracts and backends for the Linux reference fuzzing engine.
 pub mod model;
+pub mod mutation;
+pub mod scheduler;
