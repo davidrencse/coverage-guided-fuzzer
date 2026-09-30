@@ -6,3 +6,4 @@ pub mod feedback;
 pub mod executor;
 pub mod store;
 pub mod triage;
+pub mod instrument;
