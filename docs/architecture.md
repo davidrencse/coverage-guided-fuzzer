@@ -1,3 +1,10 @@
 # Architecture
 
-System design notes. To be expanded into a full module map.
+System design notes.
+
+## Module map
+
+- `core` — search loop
+- `executor` — spawn backend, cgroup, seccomp
+- `feedback`, `mutation`, `scheduler` — search primitives
+- `store`, `triage`, `maintenance` — durability and dedup
