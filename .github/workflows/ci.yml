@@ -1,0 +1,137 @@
+name: reference-engine
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  portable-and-native:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang bubblewrap
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - if: runner.os == 'Linux'
+        name: End-to-end CLI smoke test (README quick start)
+        run: |
+          set -eux
+          fuzz=target/release/fuzz
+          $fuzz doctor || true
+          $fuzz build --source fixtures/branch_target.c --output build/branch-target
+          cp examples/campaign.toml examples/local.toml
+          sed -i 's/^isolation = .*/isolation = "process"/; /^cgroup_root/d' examples/local.toml
+          # Shared runners need deadline headroom; the 100 ms example targets a quiet machine.
+          sed -i 's/^timeout_ms = .*/timeout_ms = 250/' examples/local.toml
+          code=0; $fuzz run --manifest examples/local.toml --iterations 2000 || code=$?
+          test "$code" -eq 10   # the fixture's CRASH/HANG must be found and confirmed
+          $fuzz status --campaign campaigns/demo
+          test "$($fuzz status --campaign campaigns/demo --json | jq .confirmed_findings)" -ge 1
+          # Flaky findings are an honest report of nondeterminism (for example host load);
+          # show their evidence so a real classification bug would be visible.
+          jq -c 'select(.status == "flaky") | {id, outcome: .execution.outcome, observations}' campaigns/demo/findings/*.json
+          # Both planted bugs are found: SIGABRT (CRASH / FUZZ) and the HANG timeout.
+          jq -r 'select(.status == "confirmed") | .execution.outcome.kind' campaigns/demo/findings/*.json | sort -u | tee kinds.txt
+          grep -qx signal kinds.txt && grep -qx timeout kinds.txt
+          # Records collapse into distinct defects: the hang plus one or two abort sites.
+          $fuzz findings --campaign campaigns/demo
+          $fuzz findings --campaign campaigns/demo --json > groups.json
+          groups="$(jq '[.[] | select(.status == "confirmed")] | length' groups.json)"
+          test "$groups" -ge 2 && test "$groups" -le 3
+          test "$groups" -eq "$($fuzz status --campaign campaigns/demo --json | jq .confirmed_groups)"
+          test "$(jq '[.[].findings] | add' groups.json)" -eq "$(ls campaigns/demo/findings/*.json | wc -l)"
+          $fuzz corpus verify --campaign campaigns/demo
+          for record in campaigns/demo/findings/*.json; do
+            id="$(basename "$record" .json)"
+            [ "$(jq -r .status "$record")" = confirmed ] || continue
+            kind="$(jq -r .execution.outcome.kind "$record")"
+            code=0; $fuzz replay --campaign campaigns/demo --finding "$id" > /dev/null || code=$?
+            echo "finding $id ($kind): replay exit $code"
+            test "$code" -eq 10   # the fixture's crashes and hangs are deterministic
+            if [ "$(jq -r .minimized "$record")" != null ]; then
+              code=0; $fuzz replay --campaign campaigns/demo --finding "$id" --minimized > /dev/null || code=$?
+              test "$code" -eq 10
+            fi
+            $fuzz export --campaign campaigns/demo --finding "$id" --output "exports/$id"
+            test -s "exports/$id/original.bin" && test -s "exports/$id/finding.json"
+          done
+          $fuzz corpus compact --campaign campaigns/demo
+          code=0; $fuzz resume --campaign campaigns/demo --iterations 3000 || code=$?
+          test "$code" -eq 10
+          $fuzz corpus gc --campaign campaigns/demo
+          $fuzz corpus verify --campaign campaigns/demo
+          code=0; $fuzz run --manifest examples/local.toml || code=$?
+          test "$code" -ne 0   # an existing campaign is never overwritten
+
+  # Runs the ignored namespace, cgroup-reaping and ASan tests as the unprivileged
+  # runner user inside a delegated cgroup v2 subtree, following docs/sandbox.md.
+  delegated-isolation:
+    runs-on: ubuntu-24.04
+    env:
+      CGF_CI_CGROUP: /sys/fs/cgroup/cgf-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install clang, ASan runtime and bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-18-dev bubblewrap
+      - name: Allow unprivileged user namespaces
+        # Ubuntu 24.04 restricts them through AppArmor by default. This is a disposable runner.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build tests outside the delegated subtree
+        run: cargo test --locked --test linux_engine --no-run
+      - name: Delegate a cgroup v2 subtree to the runner user
+        run: |
+          set -eux
+          test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
+          base="$CGF_CI_CGROUP"
+          echo "+cpu +memory +pids" | sudo tee /sys/fs/cgroup/cgroup.subtree_control
+          sudo mkdir "$base"
+          echo "+cpu +memory +pids" | sudo tee "$base/cgroup.subtree_control"
+          sudo mkdir "$base/worker" "$base/targets"
+          echo "+cpu +memory +pids" | sudo tee "$base/targets/cgroup.subtree_control"
+          # Delegation boundary: the directory and its process/control interface files only.
+          sudo chown "$(id -u):$(id -g)" "$base" "$base/cgroup.procs" "$base/cgroup.threads" "$base/cgroup.subtree_control"
+          sudo chown -R "$(id -u):$(id -g)" "$base/worker" "$base/targets"
+      - name: Run isolation, reaping and ASan tests as the delegated worker
+        run: |
+          set -eux
+          # Each step is a new shell, so join the worker leaf and test in the same step.
+          echo $$ | sudo tee "$CGF_CI_CGROUP/worker/cgroup.procs"
+          test "$(id -u)" != 0
+          CGF_TEST_CGROUP_ROOT="$CGF_CI_CGROUP/targets" cargo test --locked --test linux_engine -- --ignored
+      - name: Verify no execution cgroups leaked
+        if: always()
+        run: |
+          leaked="$(find "$CGF_CI_CGROUP/targets" -mindepth 1 -maxdepth 1 -type d)"
+          test -z "$leaked" || { echo "leaked cgroups: $leaked"; exit 1; }
+
+  # TLC model-checks the TLA+ protocol specs (including negative models that must
+  # fail) and Lean 4 checks the algorithm proofs. See verification/README.md.
+  formal-verification:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Fetch TLC
+        run: curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+      - name: Model-check TLA+ specifications
+        run: bash verification/run-tlc.sh "$RUNNER_TEMP/tla2tools.jar"
+      - name: Install Lean toolchain manager
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Check Lean 4 proofs
+        working-directory: verification/lean
+        run: |
+          lake build
+          ! grep -rnwE "sorry|admit|axiom" FuzzVerify FuzzVerify.lean
