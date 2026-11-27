@@ -1,10 +1,8 @@
-# fuzz
+# fuzz: a verified coverage-guided fuzzing engine
 
-A coverage-guided fuzzing engine for native C and C++ programs.
+`fuzz` finds crashes, sanitizer errors and hangs in native C and C++ programs.
 
-Early reference implementation. Design notes and milestones are tracked as the
-project matures.
+## Contents
 
-## Status
-
-Pre-1.0. Single worker, spawn-per-execution backend on Linux x86-64.
+Highlights · Quick start · Product map · System design · Feature map ·
+Verification · Roadmap · Documentation · Limitations
