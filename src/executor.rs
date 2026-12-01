@@ -74,6 +74,43 @@ pub fn decode_coverage(bytes: &[u8], size: usize, run_id: u64) -> Result<BTreeSe
     Ok(features)
 }
 
+/// Execution cgroup leaves are named `cgf-<pid>-<start ticks>-<nonce>`, binding each
+/// leaf to its supervisor process. The start time defeats PID reuse.
+pub fn leaf_name(pid: u32, start_ticks: u64, nonce: u128) -> String {
+    format!("cgf-{pid}-{start_ticks}-{nonce}")
+}
+/// Owner of an execution leaf: `(pid, start ticks)`. Leaves from earlier releases
+/// (`cgf-<pid>-<nonce>`) carry no start time. Other names are not ours: `None`.
+pub fn leaf_owner(name: &str) -> Option<(u32, Option<u64>)> {
+    let parts: Vec<&str> = name.strip_prefix("cgf-")?.split('-').collect();
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    if !parts.iter().all(|p| number(p)) {
+        return None;
+    }
+    match parts.as_slice() {
+        [pid, start, _nonce] => Some((pid.parse().ok()?, Some(start.parse().ok()?))),
+        [pid, _nonce] => Some((pid.parse().ok()?, None)),
+        _ => None,
+    }
+}
+/// Process start time (clock ticks since boot, field 22) from `/proc/<pid>/stat`.
+/// The command name may contain spaces and parentheses, so parse after the last `)`.
+pub fn proc_start_ticks(stat: &str) -> Option<u64> {
+    let (_, rest) = stat.rsplit_once(')')?;
+    // Fields after the command start at field 3 (state); field 22 is index 19.
+    rest.split_whitespace().nth(19)?.parse().ok()
+}
+/// A leaf is abandoned when its supervisor is gone. `alive` reports the start
+/// ticks of a live PID, or `None` if no such process exists.
+pub fn leaf_is_abandoned(name: &str, alive: impl Fn(u32) -> Option<u64>) -> bool {
+    match leaf_owner(name) {
+        None => false,
+        Some((pid, Some(start))) => alive(pid) != Some(start),
+        // Legacy name: only the PID is known, so reap it only when no such PID exists.
+        Some((pid, None)) => alive(pid).is_none(),
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod cgroup;
 #[cfg(target_os = "linux")]
