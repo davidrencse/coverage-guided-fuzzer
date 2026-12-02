@@ -150,6 +150,39 @@ fn many_crashing_inputs_collapse_into_their_distinct_defects() {
         assert_eq!(g.findings, g.ids.len());
     }
 
+    // Inspection uses persisted records and requires no native executor.
+    drop(store);
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_fuzz"))
+        .args(["findings", "--campaign"])
+        .arg(&c.output)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let listed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let listed = listed.as_array().unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(listed.iter().all(|g| g["status"] == "confirmed"));
+    assert!(listed.iter().all(|g| g["representative_size"] == 1));
+    assert_eq!(
+        listed
+            .iter()
+            .map(|g| g["findings"].as_u64().unwrap())
+            .sum::<u64>(),
+        report.confirmed_findings as u64
+    );
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_fuzz"))
+        .args(["findings", "--campaign"])
+        .arg(&c.output)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("2 group(s)"));
+    for g in &groups {
+        assert!(text.contains(&g.representative));
+    }
+
     // Older status snapshots without the new field still load.
     let mut legacy: serde_json::Value =
         serde_json::from_slice(&std::fs::read(c.output.join("status.json")).unwrap()).unwrap();
