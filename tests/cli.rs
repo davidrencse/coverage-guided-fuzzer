@@ -8,7 +8,8 @@ fn cli_exposes_campaign_commands_and_rejects_invalid_manifest_before_execution()
     assert!(help.status.success());
     let text = String::from_utf8(help.stdout).unwrap();
     for command in [
-        "build", "run", "resume", "replay", "minimize", "corpus", "status", "doctor", "export",
+        "build", "run", "resume", "replay", "minimize", "corpus", "status", "findings", "doctor",
+        "export",
     ] {
         assert!(text.contains(command));
     }
