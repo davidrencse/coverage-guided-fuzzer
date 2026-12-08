@@ -2,7 +2,7 @@
 
 This page records what has been verified, and where, against the gates in section 19 of the [architecture plan](../Coverage_Guided_Fuzzing_Engine_Architecture.md). A gate passes only when it has been verified on its target platform. Compiling a check does not count as verifying it.
 
-Status as of 2026-12-08, CI run for commit `b9f2031`. All four jobs are green.
+Status as of 2026-12-08. The latest pipeline passed three consecutive full runs on the same commit.
 
 ## CI evidence
 
@@ -28,6 +28,9 @@ Status as of 2026-12-08, CI run for commit `b9f2031`. All four jobs are green.
 
 - With a delegated cgroup, `RLIMIT_AS` made allocations fail before the cgroup OOM killer ran, so memory exhaustion was reported as an ordinary exit instead of `MemoryLimit`. Fixed in `88037a0`.
 - The build-tamper test wrote to a read-only build output. Builds are immutable by design, so the test now makes the file writable first, as a tamperer would have to. Fixed in `88037a0`.
+- The log collector slept while the pipe was empty, stalling heavy writers until the deadline and producing false, non-reproducible timeout findings. It now waits with `poll()`, and a native test requires 20 consecutive floods to finish `Normal` under 100 ms.
+- A target that terminated between the supervisor's exit check and its deadline check was reported as `Timeout`. Real termination now takes precedence.
+- Native tests competed with concurrent clang builds for CPU and missed wall-clock deadlines. They now run one at a time, with realistic deadlines where timing is not what they test.
 
 ## Open gaps before a 1.0 or production designation
 

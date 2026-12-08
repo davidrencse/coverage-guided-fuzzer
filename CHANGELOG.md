@@ -12,6 +12,8 @@
 
 ### Fixed
 - Crash signatures of unsymbolized frames no longer include the per-run temporary image path.
+- Output floods no longer turn into false timeout findings: the log collector waits with `poll()` instead of sleeping.
+- A target that terminates as its deadline passes keeps its real status instead of `Timeout`.
 - With a delegated cgroup, `RLIMIT_AS` is no longer applied. It made allocations fail before the cgroup OOM killer ran, so memory exhaustion was misreported as an ordinary exit instead of `MemoryLimit`.
 
 ## 0.1.0 (initial reference engine)
