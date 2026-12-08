@@ -483,7 +483,17 @@ fn capture<T: Read + AsRawFd + Send + 'static>(
                     if done.load(Ordering::Acquire) {
                         break;
                     }
-                    thread::sleep(Duration::from_millis(1));
+                    // Wake as soon as data arrives. Sleeping here stalled targets that
+                    // write heavily (full pipe), turning output floods into false
+                    // timeouts. The bounded wait lets the loop notice `done` even if
+                    // a surviving descendant holds the pipe open.
+                    let mut ready = libc::pollfd {
+                        fd: pipe.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
+                    // SAFETY: `ready` is a valid pollfd for the duration of the call.
+                    unsafe { libc::poll(&mut ready, 1, 5) };
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(e) => return Err(e.into()),

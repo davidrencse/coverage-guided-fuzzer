@@ -59,6 +59,27 @@ fn fresh_execution_resets_coverage_and_classifies_crash_hang_exit_and_log_flood(
 }
 
 #[test]
+fn heavy_output_is_drained_promptly_and_never_reported_as_a_hang() {
+    // Regression: the collector used to sleep while the pipe was empty, stalling a
+    // writer with a full pipe until the 100 ms deadline produced false timeouts.
+    let dir = tempfile::tempdir().unwrap();
+    let c = config(dir.path(), "fixtures/branch_target.c", false);
+    assert_eq!(c.timeout_ms, 100);
+    let mut executor = SpawnExecutor::new(&c).unwrap();
+    let cancel = AtomicBool::new(false);
+    for run_id in 1..=20 {
+        let flood = executor.run(b"FLOOD", run_id, &cancel).unwrap();
+        assert_eq!(
+            flood.outcome,
+            Outcome::Normal,
+            "run {run_id}: {} us",
+            flood.elapsed_us
+        );
+        assert!(flood.logs_truncated);
+    }
+}
+
+#[test]
 fn file_and_harness_adapters_consume_bytes_and_preserve_failures() {
     let dir = tempfile::tempdir().unwrap();
     let mut c = config(dir.path(), "fixtures/branch_target.c", false);
