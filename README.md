@@ -73,8 +73,9 @@ The [system architecture](docs/architecture.md) covers components, the execution
 
 | Layer | What runs | Where |
 |---|---|---|
-| Portable tests | 30 tests: protocol decoders, store, worker state machine, triage, maintenance (fake backends) | Linux and Windows CI |
+| Portable tests | protocol decoders, store, worker state machine, triage, maintenance (fake backends) | Linux and Windows CI |
 | Native tests | real instrumented fixtures: crash, hang, log flood, adapters, build tamper detection | Linux CI |
+| End-to-end | the quick start above, then replay, export, compact, resume, gc and verify | Linux CI |
 | Isolation tests | namespace host-read and socket denial, cgroup OOM, fork-bomb limit, ASan, abandoned-cgroup reaping, run as an unprivileged user in a delegated cgroup | Linux CI (`delegated-isolation`) |
 | TLA+ / TLC | `CampaignStore`, `FindingLifecycle`, `CgroupReaper`, plus **negative models** that must produce a counterexample | CI (`formal-verification`) |
 | Lean 4 | wait-status decoder, repeated oracle (early stopping is exact), minimizer (preserves reproduction, only deletes), compaction (preserves coverage), leaf ownership. No `sorry`, no axioms | CI (`formal-verification`) |
@@ -106,6 +107,7 @@ bash verification/run-tlc.sh path/to/tla2tools.jar     # TLA+ models
 - One worker, with a spawn-per-execution backend (no forkserver or persistent mode yet), so throughput is modest.
 - One instrumented translation unit per build. Instrumented shared libraries are rejected. Build-system integration is out of scope.
 - Coverage features are guard IDs for one build, not a source-line coverage percentage.
+- Findings are recorded per crashing input. Group them by their `signature` field; the CLI does not do this for you yet.
 - The `process` profile is for trusted fixtures only. Only `namespace` with a delegated cgroup isolates untrusted targets.
 - Not yet built: multiple workers, metrics serving, a retention policy, ARM64, binary-only targets. See the [feature map](docs/feature-map.md#planned-not-implemented).
 

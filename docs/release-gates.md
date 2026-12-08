@@ -1,50 +1,39 @@
 # Release gates and verification status
 
-This file records what has been verified, and where, against the gates in section 19 of the [architecture plan](../Coverage_Guided_Fuzzing_Engine_Architecture.md). A gate passes only when it has been verified on its target platform. Compilation alone is not verification.
+This page records what has been verified, and where, against the gates in section 19 of the [architecture plan](../Coverage_Guided_Fuzzing_Engine_Architecture.md). A gate passes only when it has been verified on its target platform. Compiling a check does not count as verifying it.
 
-Status as of 2026-12-08.
+Status as of 2026-12-08, CI run for commit `b9f2031`. All four jobs are green.
 
-## Verified on Windows (portable suite)
+## CI evidence
 
-| Check | Result |
+| Job | What it established |
 |---|---|
-| `cargo fmt --check` | pass |
-| `cargo clippy --locked --all-targets -- -D warnings` (Windows host) | pass |
-| `cargo clippy --locked --target x86_64-unknown-linux-gnu --all-targets -- -D warnings` | pass (type check only, nothing executed) |
-| `cargo test --locked` | 30 passed, 0 failed |
-| `cargo build --locked --release` | pass |
-| `runtime/runner.c`, `coverage.c`, `harness.c` with `-std=c11 -Wall -Wextra -Werror` for `x86_64-linux-gnu` (zig cc) | compile clean (not executed) |
-| `.github/workflows/ci.yml` | parses as YAML (not run) |
+| `portable-and-native (windows-latest)` | fmt, clippy `-D warnings`, the portable test suite, the release build. Execution is correctly refused on Windows. |
+| `portable-and-native (ubuntu-latest)` | Native tests against real instrumented fixtures: coverage reset; crash, hang, exit and log-flood classification; file and harness adapters; build tamper rejection. |
+| `portable-and-native (ubuntu-latest)`, end-to-end smoke test | The README quick start: `build` and `run` (2000 executions, 16 confirmed / 0 flaky / 0 pending findings, exit 10); `status`; `replay` of every confirmed finding, original and minimized (exit 10); `export`; `compact`; `resume`; `gc`; `corpus verify`; refusal to overwrite an existing campaign. |
+| `delegated-isolation` | Run as an unprivileged user inside a delegated cgroup v2 subtree on Ubuntu 24.04: namespace host-file read denial, socket denial (SIGSYS classified as `SandboxDenied`), cgroup OOM classified as `MemoryLimit`, fork bomb bounded by `pids.max`, ASan classification with a repeatable signature, reaping of an abandoned populated cgroup while a live one is preserved, and no leaked cgroups afterwards. |
+| `formal-verification` | TLC: `CampaignStore` (94,035 distinct states), `CgroupReaper` (2,428), `FindingLifecycle` timeout and crash variants (544 each), all with no violation. Both negative models produced the required counterexamples. Lean 4: all five proof modules build, with no `sorry`, `admit` or axioms. |
 
-The portable suite covers:
+## Roadmap gates
 
-- **Configuration:** manifest and limit validation.
-- **Search:** mutation bounds and replayability, scheduler fairness, stable-feature calibration.
-- **Execution protocol:** the coverage-file ABI and the private terminal-status channel (`exit(134)` vs `SIGABRT`).
-- **Storage:** blob deduplication and quota, checkpoint fallback, the single-writer lock, corpus import, quota extension on resume.
-- **Triage:** crash signature stability, bounded minimization, the repeated timeout oracle, and flaky-timeout confirmation and minimization.
-- **Corpus maintenance:** compaction coverage preservation and resume, garbage collection across checkpoint generations, refusal to collect when a referenced blob is missing.
-- **Cgroup leaves:** ownership and PID-reuse logic for execution leaves.
-- **Worker state machine,** run against a fake backend: cancellation, pending replay, infrastructure failure, staged imports.
+| Gate | Status |
+|---|---|
+| **M0**: contracts, fixtures, configuration validation | passed |
+| **M1**: known branches discovered, controlled crash reproduced, no supervisor crash | passed (native tests and smoke test) |
+| **M2**: resource limits, sandbox checks, calibration, dedup, minimization, checkpoints | passed for the single-worker reference engine (delegated-isolation job, portable suite, TLA+ models) |
+| **M3**: forkserver, persistent mode, benchmarks, corpus compaction | compaction done; everything else not started |
+| **M4**: multi-worker, telemetry, retention, security review | not started |
 
-## Not yet verified: native Linux
+## Defects found by native verification and fixed
 
-None of the following has run. WSL wasn't available in the development environment.
+- With a delegated cgroup, `RLIMIT_AS` made allocations fail before the cgroup OOM killer ran, so memory exhaustion was reported as an ordinary exit instead of `MemoryLimit`. Fixed in `88037a0`.
+- The build-tamper test wrote to a read-only build output. Builds are immutable by design, so the test now makes the file writable first, as a tamperer would have to. Fixed in `88037a0`.
 
-| Gate | Test | Requirement |
-|---|---|---|
-| M1: coverage reset, crash, hang, exit, and log-flood classification | `linux_engine::fresh_execution_resets_coverage_and_classifies_crash_hang_exit_and_log_flood` | Linux x86-64, Clang |
-| M1: file and harness adapters | `linux_engine::file_and_harness_adapters_consume_bytes_and_preserve_failures` | Linux x86-64, Clang |
-| M1: build identity check | `linux_engine::changed_build_is_rejected_before_execution` | Linux x86-64, Clang |
-| M2: namespace isolation, host-read, socket and tree limits | `linux_engine::namespace_profile_denies_host_reads_network_and_enforces_tree_limits` (ignored) | delegated cgroup |
-| M2: abandoned cgroup reaping, live leaves preserved | `linux_engine::startup_reaps_abandoned_execution_cgroups_but_not_live_ones` (ignored) | delegated cgroup |
-| M2: ASan classification and repeatable signature | `linux_engine::asan_failure_is_classified_and_its_signature_repeats` (ignored) | delegated cgroup |
-| M1: known fixture branches discovered end to end | manual `fuzz run` on `fixtures/branch_target.c` | Linux x86-64, Clang |
-| M2: `corpus compact` and `corpus gc` through the CLI on a real campaign | manual | Linux x86-64, Clang |
+## Open gaps before a 1.0 or production designation
 
-CI has two jobs. `portable-and-native` runs the non-ignored tests on Ubuntu and Windows. `delegated-isolation` runs the ignored tests on Ubuntu 24.04 as the unprivileged runner user inside a delegated cgroup v2 subtree, then fails if any execution cgroup leaked. That job relaxes Ubuntu's AppArmor restriction on unprivileged user namespaces, which is acceptable on a disposable runner only. Neither job has run yet, because the project hasn't been pushed to a repository.
-
-## Open release gaps
-
-- A first green run of both CI jobs.
-- M3 and later: forkserver and persistent backends, performance benchmarks, multiple workers, telemetry, an automatic retention policy, and a security review.
+1. **Finding grouping.** Finding IDs are per input, so one bug can produce many confirmed records. The smoke test produced 16 records for the fixture's 2 bugs. Records can be grouped by their `signature` field, but `status` and the CLI do not do this yet.
+2. **Independent security review** of the namespace profile and the syscall policy.
+3. **UBSan and C++ native fixtures.** Both are built by the same code path as the tested ones, but neither has been executed in CI.
+4. **Throughput.** Spawn-per-execution only; there are no benchmarks and no performance claims.
+5. **Long-run soak testing.** CI runs are minutes long. Multi-day campaigns, disk-full behavior on real filesystems, and kernels other than Ubuntu 24.04 are untested.
+6. M3 to M5 scope: forkserver and persistent backends, multiple workers, telemetry, a retention policy, ARM64.

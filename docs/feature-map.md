@@ -75,7 +75,7 @@ mindmap
 | Private terminal-status channel (bubblewrap-proof) | `runtime/runner.c`, `executor::decode_wait_status` | N, U, P | `WaitStatus.lean`: exits and signals never confused; SIGSYS is a sandbox denial |
 | Coverage ABI v1 handshake and validation | `runtime/coverage.c`, `executor::decode_coverage` | N, U | rejects foreign run IDs, out-of-range guards, non-boolean bytes |
 | Namespace profile (bubblewrap + seccomp) | `executor/linux.rs`, `executor/seccomp.rs` | N | host-file read and socket denial verified in CI |
-| Delegated cgroup v2 limits, OOM as `MemoryLimit` | `executor/cgroup.rs` | N (after the memory-limit fix) | see the CI run for `88037a0` |
+| Delegated cgroup v2 limits, OOM as `MemoryLimit` | `executor/cgroup.rs` | N | |
 | Process tree limit (`pids.max`) | `executor/cgroup.rs` | N | fork-bomb fixture |
 | Process profile for trusted fixtures | `executor/linux.rs`, `runtime/runner.c` | N | denies descendants; no filesystem or network isolation |
 | Abandoned-cgroup reaping (PID + start time) | `executor/cgroup.rs`, `executor::leaf_is_abandoned` | N, U, P, M | `Leaf.lean`, `CgroupReaper.tla` (negative model: PID-only leaks) |
@@ -103,7 +103,9 @@ mindmap
 | Early-stopping repeated oracle | `triage::Oracle::decide` | U, P | `Oracle.lean`: early stop equals full evaluation |
 | Bounded minimization with reconfirmation | `triage::{minimize, reduce}` | U, P | `Minimize.lean`: preserves reproduction, subsequence, budget |
 | Timeout minimization (two of three) | `triage::reduce` | U | |
-| `fuzz replay`, `fuzz minimize`, `fuzz export` | `main.rs` | U (CLI surface) | no native end-to-end CLI test yet |
+| `fuzz replay`, `fuzz export` | `main.rs` | N (smoke test) | |
+| `fuzz minimize` (CLI) | `main.rs` | U | same `triage::reduce` path as the worker; the CLI command is not in the smoke test |
+| Grouping findings by signature | — | — | gap: records are per input |
 
 ## Store and maintenance
 
@@ -114,17 +116,17 @@ mindmap
 | Corrupt-checkpoint fallback | `store::restore` | U, M | |
 | Exclusive writer lock | `store::open` | U, M | |
 | Storage quota and admission reserve | `store.rs` | U | |
-| `corpus compact` | `maintenance::compact` | U, P | `Cover.lean`: coverage preserved, picks are corpus seeds |
-| `corpus gc` | `maintenance::collect_garbage` | U, M | negative model: newest-only GC breaks fallback |
-| `corpus verify` / `corpus import` | `main.rs` | U | |
+| `corpus compact` | `maintenance::compact` | N (smoke test), U, P | `Cover.lean`: coverage preserved, picks are corpus seeds |
+| `corpus gc` | `maintenance::collect_garbage` | N (smoke test), U, M | negative model: newest-only GC breaks fallback |
+| `corpus verify` / `corpus import` | `main.rs` | N (verify in smoke test), U | |
 
 ## Operations
 
 | Feature | Code | Evidence |
 |---|---|---|
-| `status --json` | `main.rs` | U |
+| `status --json` | `main.rs` | N (smoke test) |
 | `doctor` | `main.rs` | — |
-| Exit codes 0 / 10 / 20 / 30 / 130 | `main.rs` | U (20 via CLI test) |
+| Exit codes 0 / 10 / 20 / 30 / 130 | `main.rs` | N (10 via smoke test), U (20 via CLI test) |
 
 ## Planned (not implemented)
 
