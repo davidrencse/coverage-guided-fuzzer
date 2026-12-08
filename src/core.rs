@@ -31,6 +31,9 @@ pub struct Report {
     pub confirmed_findings: usize,
     pub flaky_findings: usize,
     pub pending_findings: usize,
+    /// Distinct defects (signatures) with at least one confirmed record.
+    #[serde(default)]
+    pub confirmed_groups: usize,
     pub error: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -477,6 +480,7 @@ impl<B: Backend> Worker<'_, B> {
             confirmed_findings: findings.iter().filter(|f| f.status == "confirmed").count(),
             flaky_findings: findings.iter().filter(|f| f.status == "flaky").count(),
             pending_findings: findings.iter().filter(|f| f.status == "pending").count(),
+            confirmed_groups: crate::grouping::confirmed_groups(&findings),
             error,
         };
         self.store.write_record("status.json", &report)?;

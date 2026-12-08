@@ -35,9 +35,8 @@ Status as of 2026-12-08. The latest pipeline passed three consecutive full runs 
 
 ## Open gaps before a 1.0 or production designation
 
-1. **Finding grouping.** Finding IDs are per input, so one bug can produce many confirmed records. The smoke test produced 16 records for the fixture's 2 bugs. Records can be grouped by their `signature` field, but `status` and the CLI do not do this yet.
-2. **Independent security review** of the namespace profile and the syscall policy.
-3. **UBSan and C++ native fixtures.** Both are built by the same code path as the tested ones, but neither has been executed in CI.
-4. **Throughput.** Spawn-per-execution only; there are no benchmarks and no performance claims.
-5. **Long-run soak testing.** CI runs are minutes long. Multi-day campaigns, disk-full behavior on real filesystems, and kernels other than Ubuntu 24.04 are untested.
-6. M3 to M5 scope: forkserver and persistent backends, multiple workers, telemetry, a retention policy, ARM64.
+1. **Independent security review** of the namespace profile and the syscall policy.
+2. **UBSan and C++ native fixtures.** Both are built by the same code path as the tested ones, but neither has been executed in CI.
+3. **Throughput.** Spawn-per-execution only; there are no benchmarks and no performance claims.
+4. **Long-run soak testing.** CI runs are minutes long. Multi-day campaigns, disk-full behavior on real filesystems, and kernels other than Ubuntu 24.04 are untested.
+5. M3 to M5 scope: forkserver and persistent backends, multiple workers, telemetry, a retention policy, ARM64.

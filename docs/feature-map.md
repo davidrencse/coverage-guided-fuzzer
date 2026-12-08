@@ -105,7 +105,7 @@ mindmap
 | Timeout minimization (two of three) | `triage::reduce` | U | |
 | `fuzz replay`, `fuzz export` | `main.rs` | N (smoke test) | |
 | `fuzz minimize` (CLI) | `main.rs` | U | same `triage::reduce` path as the worker; the CLI command is not in the smoke test |
-| Grouping findings by signature | — | — | gap: records are per input |
+| Grouping findings by signature | `grouping::group_findings`, `fuzz findings` | U, N (smoke test) | one representative per defect: confirmed first, then smallest reproducer |
 
 ## Store and maintenance
 

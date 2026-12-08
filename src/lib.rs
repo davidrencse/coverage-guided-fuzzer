@@ -2,6 +2,7 @@
 pub mod core;
 pub mod executor;
 pub mod feedback;
+pub mod grouping;
 pub mod instrument;
 pub mod maintenance;
 pub mod model;

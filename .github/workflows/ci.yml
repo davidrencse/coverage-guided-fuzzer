@@ -40,6 +40,13 @@ jobs:
           # Both planted bugs are found: SIGABRT (CRASH / FUZZ) and the HANG timeout.
           jq -r 'select(.status == "confirmed") | .execution.outcome.kind' campaigns/demo/findings/*.json | sort -u | tee kinds.txt
           grep -qx signal kinds.txt && grep -qx timeout kinds.txt
+          # Records collapse into distinct defects: the hang plus one or two abort sites.
+          $fuzz findings --campaign campaigns/demo
+          $fuzz findings --campaign campaigns/demo --json > groups.json
+          groups="$(jq '[.[] | select(.status == "confirmed")] | length' groups.json)"
+          test "$groups" -ge 2 && test "$groups" -le 3
+          test "$groups" -eq "$($fuzz status --campaign campaigns/demo --json | jq .confirmed_groups)"
+          test "$(jq '[.[].findings] | add' groups.json)" -eq "$(ls campaigns/demo/findings/*.json | wc -l)"
           $fuzz corpus verify --campaign campaigns/demo
           for record in campaigns/demo/findings/*.json; do
             id="$(basename "$record" .json)"

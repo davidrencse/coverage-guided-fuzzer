@@ -76,6 +76,7 @@ Paths resolve relative to the manifest file. Unknown keys are rejected.
 | `fuzz run --manifest M [--iterations N] [--duration S]` | start a new campaign; refuses if one exists |
 | `fuzz resume --campaign D [--iterations N] [--duration S] [--storage-quota-mb Q]` | continue; budgets can only be extended |
 | `fuzz status --campaign D [--json]` | last committed snapshot |
+| `fuzz findings --campaign D [--json]` | finding records grouped into distinct defects by signature, with a representative per group |
 | `fuzz replay --campaign D --finding ID [--minimized]` | fresh replays; exit 10 when the confirmation threshold is met |
 | `fuzz minimize --campaign D --finding ID` | reduce a confirmed finding; publishes only a reconfirmed result |
 | `fuzz export --campaign D --finding ID --output DIR` | inputs, finding, campaign, build and reproduce argv |

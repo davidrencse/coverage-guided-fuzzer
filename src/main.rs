@@ -71,6 +71,13 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// List findings grouped into distinct defects by signature.
+    Findings {
+        #[arg(long)]
+        campaign: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
     /// Replay original or verified minimized bytes in fresh target processes.
     Replay {
         #[arg(long)]
@@ -285,15 +292,48 @@ fn dispatch(command: Commands, cancel: &AtomicBool) -> Result<i32> {
                 print(&report)?;
             } else {
                 println!(
-                    "{}: {} executions, {} stable features, {} seeds, {} confirmed / {} flaky / {} pending findings",
+                    "{}: {} executions, {} stable features, {} seeds, {} confirmed / {} flaky / {} pending findings in {} confirmed defect(s)",
                     report.status,
                     report.state.stats.executions_total,
                     report.state.feedback.seen.len(),
                     report.state.seeds.len(),
                     report.confirmed_findings,
                     report.flaky_findings,
-                    report.pending_findings
+                    report.pending_findings,
+                    report.confirmed_groups
                 );
+            }
+            Ok(0)
+        }
+        Commands::Findings { campaign, json } => {
+            let config = saved_config(&campaign)?;
+            let store = store_for(&config)?;
+            let records = core::findings(&store)?;
+            let mut sizes = std::collections::BTreeMap::new();
+            for finding in &records {
+                let blob = finding.minimized.as_ref().unwrap_or(&finding.original);
+                sizes.insert(finding.id.clone(), store.blob(blob)?.len() as u64);
+            }
+            let groups = fuzz_engine::grouping::group_findings(&records, |f| sizes[&f.id]);
+            if json {
+                print(&groups)?;
+            } else {
+                println!(
+                    "{} finding record(s) in {} group(s)",
+                    records.len(),
+                    groups.len()
+                );
+                for g in &groups {
+                    println!(
+                        "{:<9} {:<28} records={:<4} occurrences={:<5} representative={} ({} bytes)",
+                        g.status,
+                        format!("{:?}", g.outcome),
+                        g.findings,
+                        g.occurrences,
+                        g.representative,
+                        g.representative_size
+                    );
+                }
             }
             Ok(0)
         }

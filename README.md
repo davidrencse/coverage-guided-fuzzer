@@ -51,7 +51,8 @@ sed -i 's/^isolation = .*/isolation = "process"/; /^cgroup_root/d' examples/loca
 # 3. Fuzz, inspect, reproduce
 fuzz run --manifest examples/local.toml --iterations 2000
 fuzz status --campaign campaigns/demo
-fuzz replay --campaign campaigns/demo --finding <id from campaigns/demo/findings/>
+fuzz findings --campaign campaigns/demo   # records grouped into distinct defects
+fuzz replay --campaign campaigns/demo --finding <representative id from fuzz findings>
 ```
 
 Exit code `10` means confirmed findings. The [operations guide](docs/operations.md) covers the command reference, manifest keys, exit codes and recovery procedures. Isolation setup is in [sandbox](docs/sandbox.md).
@@ -66,7 +67,7 @@ flowchart LR
     B[fuzz build<br/>instrument + sanitize] --> D[fuzz doctor<br/>check host]
   end
   subgraph Discover
-    R[fuzz run] --> S[fuzz status]
+    R[fuzz run] --> S[fuzz status] --> FG[fuzz findings]
     S --> RS[fuzz resume<br/>extend budgets]
     I[fuzz corpus import] --> RS
   end
@@ -175,7 +176,7 @@ flowchart LR
 | **M4** Production operations | multiple workers and leases, Prometheus metrics, retention policy, independent security review, multi-day soak tests | planned |
 | **M5** Research | structured/grammar inputs, extra feedback signals, ARM64, binary-only targets | planned |
 
-Next up, in priority order: group findings by signature in `status` and the CLI; UBSan and C++ native fixtures; a forkserver backend behind `core::Backend` with equivalence tests against the spawn oracle; a benchmark harness.
+Next up, in priority order: UBSan and C++ native fixtures; a forkserver backend behind `core::Backend` with equivalence tests against the spawn oracle; a benchmark harness.
 
 ## Documentation
 

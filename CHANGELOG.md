@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `fuzz findings` groups finding records into distinct defects by signature, with one representative per group (confirmed first, then the smallest reproducer). `status` reports the number of confirmed defects as `confirmed_groups`.
 - Tolerant timeout oracle: majority confirmation, and two-of-three reduction for timeout findings. Timeout minimization is now supported.
 - `fuzz corpus compact` (coverage-preserving greedy set cover) and `fuzz corpus gc` (reference-safe garbage collection across all retained checkpoint generations).
 - Startup reaping of abandoned execution cgroups. Leaves are bound to supervisor PID and start time.
