@@ -19,6 +19,39 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked --release
+      - if: runner.os == 'Linux'
+        name: End-to-end CLI smoke test (README quick start)
+        run: |
+          set -eux
+          fuzz=target/release/fuzz
+          $fuzz doctor || true
+          $fuzz build --source fixtures/branch_target.c --output build/branch-target
+          cp examples/campaign.toml examples/local.toml
+          sed -i 's/^isolation = .*/isolation = "process"/; /^cgroup_root/d' examples/local.toml
+          code=0; $fuzz run --manifest examples/local.toml --iterations 2000 || code=$?
+          test "$code" -eq 10   # the fixture's CRASH/HANG must be found and confirmed
+          $fuzz status --campaign campaigns/demo
+          test "$($fuzz status --campaign campaigns/demo --json | jq .confirmed_findings)" -ge 1
+          $fuzz corpus verify --campaign campaigns/demo
+          for record in campaigns/demo/findings/*.json; do
+            id="$(basename "$record" .json)"
+            [ "$(jq -r .status "$record")" = confirmed ] || continue
+            code=0; $fuzz replay --campaign campaigns/demo --finding "$id" > /dev/null || code=$?
+            test "$code" -eq 10
+            if [ "$(jq -r .minimized "$record")" != null ]; then
+              code=0; $fuzz replay --campaign campaigns/demo --finding "$id" --minimized > /dev/null || code=$?
+              test "$code" -eq 10
+            fi
+            $fuzz export --campaign campaigns/demo --finding "$id" --output "exports/$id"
+            test -s "exports/$id/original.bin" && test -s "exports/$id/finding.json"
+          done
+          $fuzz corpus compact --campaign campaigns/demo
+          code=0; $fuzz resume --campaign campaigns/demo --iterations 3000 || code=$?
+          test "$code" -eq 10
+          $fuzz corpus gc --campaign campaigns/demo
+          $fuzz corpus verify --campaign campaigns/demo
+          code=0; $fuzz run --manifest examples/local.toml || code=$?
+          test "$code" -ne 0   # an existing campaign is never overwritten
 
   # Runs the ignored namespace, cgroup-reaping and ASan tests as the unprivileged
   # runner user inside a delegated cgroup v2 subtree, following docs/sandbox.md.

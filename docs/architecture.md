@@ -113,7 +113,9 @@ sequenceDiagram
 | Namespaces | user, mount, PID, IPC, net, UTS, cgroup via bubblewrap | none |
 | Filesystem | read-only `/usr` and loader dirs, private `/proc` `/dev`, 1 MiB `/tmp`, read-only input | host filesystem |
 | Syscall policy | deny sockets, ptrace, process-memory access, mount, namespace changes, BPF/perf, keyring, io_uring, module/kexec (SIGSYS) | without a cgroup: deny fork/vfork/clone/clone3, unshare/setns, setsid/setpgid |
-| Resources | delegated cgroup leaf: `memory.max`, `swap.max=0`, `oom.group`, `pids.max`, one CPU | rlimits (AS, CPU, FSIZE, NOFILE, CORE); optional cgroup |
+| Resources | delegated cgroup leaf: `memory.max`, `swap.max=0`, `oom.group`, `pids.max`, one CPU; rlimits CPU, FSIZE, NOFILE, CORE | rlimits CPU, FSIZE, NOFILE, CORE, and `RLIMIT_AS` = `memory_mb` when there is no cgroup; optional cgroup as in the namespace profile |
+
+With a cgroup, `RLIMIT_AS` is deliberately not set. Virtual size always exceeds resident size, so an address-space limit would make allocations fail before the cgroup's OOM killer could report `MemoryLimit`, and it conflicts with ASan's address-space reservation.
 | Cleanup | `cgroup.kill`, drain, `rmdir`; fail closed | process-group kill (descendants denied) |
 
 The engine never falls back from `namespace` to `process`. A namespace launch requires an unprivileged user and passes a bubblewrap probe first. Details and residual risks: [sandbox](sandbox.md).
