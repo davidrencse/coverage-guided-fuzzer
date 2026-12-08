@@ -30,6 +30,7 @@ Status as of 2026-12-08. The latest pipeline passed three consecutive full runs 
 - The build-tamper test wrote to a read-only build output. Builds are immutable by design, so the test now makes the file writable first, as a tamperer would have to. Fixed in `88037a0`.
 - The log collector slept while the pipe was empty, stalling heavy writers until the deadline and producing false, non-reproducible timeout findings. It now waits with `poll()`, and a native test requires 20 consecutive floods to finish `Normal` under 100 ms.
 - A target that terminated between the supervisor's exit check and its deadline check was reported as `Timeout`. Real termination now takes precedence.
+- A deadline that expired during exec or dynamic loading (before the coverage handshake) was reported as `Infrastructure`, which aborts the campaign, so one slow process start under load could end a long run. It is now a `Timeout` with invalid coverage, judged by the tolerant replay oracle. A native test requires 20 runs with a 1 ms deadline to never yield `Infrastructure`.
 - Native tests competed with concurrent clang builds for CPU and missed wall-clock deadlines. They now run one at a time, with realistic deadlines where timing is not what they test.
 
 ## Open gaps before a 1.0 or production designation
