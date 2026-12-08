@@ -91,6 +91,9 @@ fn file_and_harness_adapters_consume_bytes_and_preserve_failures() {
 fn changed_build_is_rejected_before_execution() {
     let dir = tempfile::tempdir().unwrap();
     let c = config(dir.path(), "fixtures/branch_target.c", false);
+    // Builds are written read-only; a tamperer must first make the file writable.
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&c.target, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::write(&c.target, b"changed").unwrap();
     assert!(SpawnExecutor::new(&c).is_err());
 }

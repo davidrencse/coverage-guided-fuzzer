@@ -252,7 +252,12 @@ impl SpawnExecutor {
             .max(self.config.map_size + HEADER_SIZE)
             .max(self.config.log_limit) as u64)
             .max(1024 * 1024);
-        let address_sanitizer = self.config.sanitizer == Sanitizer::Address;
+        // A delegated cgroup bounds physical memory and reports OOM kills as
+        // MemoryLimit. RLIMIT_AS would fail allocations first (virtual size always
+        // exceeds resident size), hiding that classification, and is incompatible
+        // with ASan's address-space reservation. Without a cgroup it is the only bound.
+        let limit_address_space =
+            cgroup_fd.is_none() && self.config.sanitizer != Sanitizer::Address;
         // SAFETY: after fork, only async-signal-safe libc calls with stack-owned data.
         unsafe {
             command.pre_exec(move || {
@@ -287,8 +292,7 @@ impl SpawnExecutor {
                         return Err(std::io::Error::last_os_error());
                     }
                 }
-                // ASan reserves a huge virtual arena; RLIMIT_AS is incompatible.
-                if !address_sanitizer {
+                if limit_address_space {
                     let limit = libc::rlimit {
                         rlim_cur: memory,
                         rlim_max: memory,
