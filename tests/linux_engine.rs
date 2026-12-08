@@ -4,7 +4,17 @@ use fuzz_engine::{
     instrument::build_target,
     model::{Adapter, Isolation, Manifest, Outcome, Sanitizer},
 };
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::{
+    path::Path,
+    sync::{Mutex, MutexGuard, atomic::AtomicBool},
+};
+
+/// Native tests measure wall-clock deadlines. Running them one at a time keeps a
+/// concurrent clang build in another test from starving a timed execution.
+fn serial() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn config(dir: &Path, source: &str, harness: bool) -> Manifest {
     let mut c = Manifest::parse(include_str!("../examples/campaign.toml")).unwrap();
@@ -30,8 +40,10 @@ fn config(dir: &Path, source: &str, harness: bool) -> Manifest {
 
 #[test]
 fn fresh_execution_resets_coverage_and_classifies_crash_hang_exit_and_log_flood() {
+    let _serial = serial();
     let dir = tempfile::tempdir().unwrap();
-    let c = config(dir.path(), "fixtures/branch_target.c", false);
+    let mut c = config(dir.path(), "fixtures/branch_target.c", false);
+    c.timeout_ms = 2000; // headroom for slow runners; HANG still times out
     let mut executor = SpawnExecutor::new(&c).unwrap();
     let cancel = AtomicBool::new(false);
     let a = executor.run(b"a", 1, &cancel).unwrap();
@@ -60,6 +72,7 @@ fn fresh_execution_resets_coverage_and_classifies_crash_hang_exit_and_log_flood(
 
 #[test]
 fn heavy_output_is_drained_promptly_and_never_reported_as_a_hang() {
+    let _serial = serial();
     // Regression: the collector used to sleep while the pipe was empty, stalling a
     // writer with a full pipe until the 100 ms deadline produced false timeouts.
     let dir = tempfile::tempdir().unwrap();
@@ -81,8 +94,10 @@ fn heavy_output_is_drained_promptly_and_never_reported_as_a_hang() {
 
 #[test]
 fn file_and_harness_adapters_consume_bytes_and_preserve_failures() {
+    let _serial = serial();
     let dir = tempfile::tempdir().unwrap();
     let mut c = config(dir.path(), "fixtures/branch_target.c", false);
+    c.timeout_ms = 2000;
     c.adapter = Adapter::File;
     c.args = vec!["@@".into()];
     let mut executor = SpawnExecutor::new(&c).unwrap();
@@ -93,11 +108,12 @@ fn file_and_harness_adapters_consume_bytes_and_preserve_failures() {
             .outcome,
         Outcome::Signal(6)
     );
-    let c = config(
+    let mut c = config(
         &dir.path().join("harness-build"),
         "fixtures/harness_target.c",
         true,
     );
+    c.timeout_ms = 2000;
     let mut executor = SpawnExecutor::new(&c).unwrap();
     assert_eq!(
         executor
@@ -110,6 +126,7 @@ fn file_and_harness_adapters_consume_bytes_and_preserve_failures() {
 
 #[test]
 fn changed_build_is_rejected_before_execution() {
+    let _serial = serial();
     let dir = tempfile::tempdir().unwrap();
     let c = config(dir.path(), "fixtures/branch_target.c", false);
     // Builds are written read-only; a tamperer must first make the file writable.
@@ -122,6 +139,7 @@ fn changed_build_is_rejected_before_execution() {
 #[test]
 #[ignore = "requires an unprivileged Linux user and CGF_TEST_CGROUP_ROOT with delegated cpu,memory,pids controllers"]
 fn namespace_profile_denies_host_reads_network_and_enforces_tree_limits() {
+    let _serial = serial();
     let dir = tempfile::tempdir().unwrap();
     let mut c = config(dir.path(), "fixtures/isolation_target.c", false);
     c.cgroup_root = Some(
@@ -163,6 +181,7 @@ fn namespace_profile_denies_host_reads_network_and_enforces_tree_limits() {
 #[test]
 #[ignore = "ASan requires a delegated cgroup to bound RSS instead of virtual address reservations"]
 fn asan_failure_is_classified_and_its_signature_repeats() {
+    let _serial = serial();
     let dir = tempfile::tempdir().unwrap();
     let mut c = Manifest::parse(include_str!("../examples/campaign.toml")).unwrap();
     c.target = dir.path().join("asan");
@@ -173,7 +192,7 @@ fn asan_failure_is_classified_and_its_signature_repeats() {
             .into(),
     );
     c.sanitizer = Sanitizer::Address;
-    c.timeout_ms = 1000;
+    c.timeout_ms = 5000; // ASan startup and symbolization on one CPU
     build_target(
         Path::new("fixtures/asan_target.c"),
         &c.target,
@@ -197,6 +216,7 @@ fn asan_failure_is_classified_and_its_signature_repeats() {
 #[test]
 #[ignore = "requires an unprivileged Linux user and CGF_TEST_CGROUP_ROOT with delegated cpu,memory,pids controllers"]
 fn startup_reaps_abandoned_execution_cgroups_but_not_live_ones() {
+    let _serial = serial();
     use fuzz_engine::executor::{leaf_name, proc_start_ticks};
     let root: std::path::PathBuf = std::env::var_os("CGF_TEST_CGROUP_ROOT")
         .expect("set delegated cgroup root")

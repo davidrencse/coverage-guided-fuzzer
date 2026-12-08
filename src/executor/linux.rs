@@ -330,6 +330,12 @@ impl SpawnExecutor {
             if cancel.load(Ordering::Relaxed) {
                 forced = Some(Outcome::Cancelled);
             } else if start.elapsed() >= Duration::from_millis(self.config.timeout_ms) {
+                // A target that terminated after the exit check but before the
+                // deadline check keeps its real status instead of a false Timeout.
+                if exited_without_reaping(guard.child.id())? {
+                    guard.kill();
+                    break guard.child.wait()?;
+                }
                 forced = Some(Outcome::Timeout);
             }
             if forced.is_some() {
