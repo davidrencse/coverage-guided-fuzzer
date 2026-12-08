@@ -93,6 +93,29 @@ fn heavy_output_is_drained_promptly_and_never_reported_as_a_hang() {
 }
 
 #[test]
+fn deadline_before_runtime_initialization_is_a_timeout_not_an_infrastructure_failure() {
+    let _serial = serial();
+    // Regression: a deadline that expired during exec/loading (no coverage handshake)
+    // was reported as Infrastructure, which aborts the whole campaign.
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = config(dir.path(), "fixtures/branch_target.c", false);
+    c.timeout_ms = 1;
+    let mut executor = SpawnExecutor::new(&c).unwrap();
+    let cancel = AtomicBool::new(false);
+    for run_id in 1..=20 {
+        let result = executor.run(b"a", run_id, &cancel).unwrap();
+        assert!(
+            matches!(result.outcome, Outcome::Timeout | Outcome::Normal),
+            "run {run_id}: {:?}",
+            result.outcome
+        );
+        if result.outcome == Outcome::Timeout {
+            assert!(!result.coverage_valid);
+        }
+    }
+}
+
+#[test]
 fn file_and_harness_adapters_consume_bytes_and_preserve_failures() {
     let _serial = serial();
     let dir = tempfile::tempdir().unwrap();

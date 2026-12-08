@@ -399,13 +399,18 @@ impl SpawnExecutor {
                 }
             }
             Err(error) => {
-                // An instrumented crash may happen before setup; failure evidence still survives.
-                if result.outcome == Outcome::Timeout
-                    || (!result.outcome.is_finding()
-                        && !matches!(
-                            result.outcome,
-                            Outcome::Cancelled | Outcome::MemoryLimit | Outcome::SandboxDenied
-                        ))
+                // A crash, sanitizer report or deadline can occur before the coverage
+                // runtime initializes (for example, a slow exec or loader under host
+                // load). The outcome is still factual, and its coverage is discarded.
+                // Repeated replays decide whether a pre-initialization timeout is real.
+                // Only a run that *completed* without a valid handshake indicates a
+                // broken runtime. (Runtime setup failures also exit 86, which decodes
+                // to Infrastructure on its own.)
+                if !result.outcome.is_finding()
+                    && !matches!(
+                        result.outcome,
+                        Outcome::Cancelled | Outcome::MemoryLimit | Outcome::SandboxDenied
+                    )
                 {
                     result.outcome = Outcome::Infrastructure(error.to_string());
                 }
